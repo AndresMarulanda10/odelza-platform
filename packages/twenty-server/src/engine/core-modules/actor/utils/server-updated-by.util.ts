@@ -2,7 +2,10 @@
 const serverUpdatedBy = new WeakMap<object, unknown>();
 
 export const markServerUpdatedBy = (record: Record<string, unknown>) => {
-  if (Object.hasOwn(record, 'updatedBy') && record.updatedBy !== undefined) {
+  if (
+    Object.getOwnPropertyDescriptor(record, 'updatedBy') !== undefined &&
+    record.updatedBy !== undefined
+  ) {
     serverUpdatedBy.set(record, record.updatedBy);
   }
 };
