@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { defineRule } from '@oxlint/plugins';
 
 export const RULE_NAME = 'no-data-mutation-in-fast-instance-command';
@@ -5,6 +7,25 @@ export const RULE_NAME = 'no-data-mutation-in-fast-instance-command';
 const UPGRADE_COMMAND_MARKER = 'upgrade-version-command/';
 const FAST_INSTANCE_COMMAND_SEGMENT = 'instance-command-fast-';
 const SKIPPED_FILE_REGEX = /\.(spec|test)\.ts$/;
+
+// This command already shipped with its registration and rollback. Keep that
+// history intact. Any change to its source or repository-relative path must
+// satisfy the same rule as a new command.
+const SHIPPED_CLI_RENAME_PATH =
+  'packages/twenty-server/src/database/commands/upgrade-version-command/2-21/2-21-instance-command-fast-1794263745624-rename-cli-application-registration.ts';
+const SHIPPED_CLI_RENAME_SHA256 =
+  '267c7d1444f9fb519eb6ca63af686f18e85897b9f968b326f14348de17f7687b';
+
+const isUnchangedShippedCliRename = (filename: string, source: string) => {
+  const path = filename.replaceAll('\\', '/');
+
+  return (
+    (path === SHIPPED_CLI_RENAME_PATH ||
+      path.endsWith(`/${SHIPPED_CLI_RENAME_PATH}`)) &&
+    createHash('sha256').update(source).digest('hex') ===
+      SHIPPED_CLI_RENAME_SHA256
+  );
+};
 
 const DATA_MUTATION_STATEMENT_REGEX = /^(UPDATE|INSERT|DELETE|MERGE)\b/i;
 const CTE_DATA_MUTATION_REGEX =
@@ -97,6 +118,12 @@ export const rule = defineRule({
   },
   create: (context) => {
     if (!isFastInstanceCommandFile(context.filename)) {
+      return {};
+    }
+
+    if (
+      isUnchangedShippedCliRename(context.filename, context.sourceCode.text)
+    ) {
       return {};
     }
 
