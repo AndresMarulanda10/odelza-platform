@@ -13,6 +13,7 @@ import {
   ActorFromAuthContextService,
   type RecordInput,
 } from 'src/engine/core-modules/actor/services/actor-from-auth-context.service';
+import { markServerUpdatedBy } from 'src/engine/core-modules/actor/utils/server-updated-by.util';
 import { type WorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
 
 @WorkspaceQueryHook(`*.updateOne`)
@@ -40,6 +41,11 @@ export class UpdatedByUpdateOnePreQueryHook implements WorkspacePreQueryHookInst
         objectMetadataNameSingular: objectName,
         authContext,
       });
+
+    // The service returns the original record when no actor field is present.
+    if ('precondition' in payload && recordToUpdateData !== payload.data) {
+      markServerUpdatedBy(recordToUpdateData);
+    }
 
     return {
       ...payload,
