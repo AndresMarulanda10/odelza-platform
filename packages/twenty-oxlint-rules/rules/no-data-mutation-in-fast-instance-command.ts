@@ -16,16 +16,11 @@ const SHIPPED_CLI_RENAME_PATH =
 const SHIPPED_CLI_RENAME_SHA256 =
   '267c7d1444f9fb519eb6ca63af686f18e85897b9f968b326f14348de17f7687b';
 
-const isUnchangedShippedCliRename = (filename: string, source: string) => {
-  const path = filename.replaceAll('\\', '/');
-
-  return (
-    (path === SHIPPED_CLI_RENAME_PATH ||
-      path.endsWith(`/${SHIPPED_CLI_RENAME_PATH}`)) &&
-    createHash('sha256').update(source).digest('hex') ===
-      SHIPPED_CLI_RENAME_SHA256
-  );
-};
+const isUnchangedShippedCliRename = (filename: string, source: string) =>
+  (filename === SHIPPED_CLI_RENAME_PATH ||
+    filename.endsWith(`/${SHIPPED_CLI_RENAME_PATH}`)) &&
+  createHash('sha256').update(source).digest('hex') ===
+    SHIPPED_CLI_RENAME_SHA256;
 
 const DATA_MUTATION_STATEMENT_REGEX = /^(UPDATE|INSERT|DELETE|MERGE)\b/i;
 const CTE_DATA_MUTATION_REGEX =
@@ -117,13 +112,13 @@ export const rule = defineRule({
     },
   },
   create: (context) => {
-    if (!isFastInstanceCommandFile(context.filename)) {
+    const filename = context.filename.replace(/\\/g, '/');
+
+    if (!isFastInstanceCommandFile(filename)) {
       return {};
     }
 
-    if (
-      isUnchangedShippedCliRename(context.filename, context.sourceCode.text)
-    ) {
+    if (isUnchangedShippedCliRename(filename, context.sourceCode.text)) {
       return {};
     }
 
