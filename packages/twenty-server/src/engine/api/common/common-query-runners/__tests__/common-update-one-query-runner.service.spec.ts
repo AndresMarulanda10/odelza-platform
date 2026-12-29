@@ -106,9 +106,9 @@ describe('CommonUpdateOne conditional updates', () => {
     const runner = createRunner(run);
     const actor = { source: 'API', name: 'Test API key' };
     const hook = new UpdatedByUpdateOnePreQueryHook({
-      injectUpdatedBy: jest.fn().mockResolvedValue([
-        { name: 'replacement', updatedBy: actor },
-      ]),
+      injectUpdatedBy: jest
+        .fn()
+        .mockResolvedValue([{ name: 'replacement', updatedBy: actor }]),
     } as unknown as ActorFromAuthContextService);
     const args = {
       id,
