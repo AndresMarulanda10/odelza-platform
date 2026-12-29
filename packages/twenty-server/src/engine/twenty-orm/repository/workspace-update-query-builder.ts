@@ -1,7 +1,10 @@
 import { msg } from '@lingui/core/macro';
 import { validateConditionalUpdatePayload } from 'src/engine/api/common/common-query-runners/utils/validate-conditional-update-payload.util';
 import { QUERY_MAX_RECORDS } from 'twenty-shared/constants';
-import { type ObjectsPermissions } from 'twenty-shared/types';
+import {
+  FieldMetadataType,
+  type ObjectsPermissions,
+} from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 import {
   UpdateQueryBuilder,
@@ -16,6 +19,8 @@ import { type FeatureFlagMap } from 'src/engine/core-modules/feature-flag/interf
 import { type WorkspaceInternalContext } from 'src/engine/twenty-orm/interfaces/workspace-internal-context.interface';
 
 import { DatabaseEventAction } from 'src/engine/api/graphql/graphql-query-runner/enums/database-event-action';
+import { getFlatFieldsFromFlatObjectMetadata } from 'src/engine/api/graphql/workspace-schema-builder/utils/get-flat-fields-for-flat-object-metadata.util';
+import { buildActorFromAuthContext } from 'src/engine/core-modules/actor/utils/build-actor-from-auth-context.util';
 import { type WorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
 import { type QueryDeepPartialEntityWithNestedRelationFields } from 'src/engine/twenty-orm/entity-manager/types/query-deep-partial-entity-with-nested-relation-fields.type';
 import { type RelationConnectQueryConfig } from 'src/engine/twenty-orm/entity-manager/types/relation-connect-query-config.type';
@@ -756,6 +761,7 @@ export class WorkspaceUpdateQueryBuilder<
     const extendedValues = _values as
       | QueryDeepPartialEntityWithNestedRelationFields<T>
       | QueryDeepPartialEntityWithNestedRelationFields<T>[];
+    let valuesToFormat = _values;
 
     if (this.conditionalUpdate) {
       if (Array.isArray(_values))
@@ -764,6 +770,17 @@ export class WorkspaceUpdateQueryBuilder<
         flatObjectMetadata: objectMetadata,
         flatFieldMetadataMaps: this.internalContext.flatFieldMetadataMaps,
       });
+      // This audit value is not part of the caller's conditional payload.
+      const actorField = getFlatFieldsFromFlatObjectMetadata(
+        objectMetadata,
+        this.internalContext.flatFieldMetadataMaps,
+      ).find((field) => field.name === 'updatedBy');
+      if (actorField?.type === FieldMetadataType.ACTOR) {
+        valuesToFormat = {
+          ..._values,
+          updatedBy: buildActorFromAuthContext(this.authContext),
+        };
+      }
     }
 
     this.relationNestedConfig =
@@ -773,7 +790,7 @@ export class WorkspaceUpdateQueryBuilder<
       );
 
     const formattedUpdateSet = formatData(
-      _values,
+      valuesToFormat,
       objectMetadata,
       this.internalContext.flatFieldMetadataMaps,
     );

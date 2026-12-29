@@ -58,7 +58,7 @@ export const createLocalPostgresFixture = async () => {
       `CREATE ROLE "${role}" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`,
     );
     await admin.query(
-      `CREATE TABLE "${schema}"."_widget" (id uuid PRIMARY KEY, guard uuid NOT NULL, value text NOT NULL, tenant text NOT NULL)`,
+      `CREATE TABLE "${schema}"."_widget" (id uuid PRIMARY KEY, guard uuid NOT NULL, value text NOT NULL, tenant text NOT NULL, "updatedBySource" text, "updatedByName" text, "updatedByWorkspaceMemberId" uuid, "updatedByContext" jsonb)`,
     );
     await admin.query(
       `ALTER TABLE "${schema}"."_widget" ENABLE ROW LEVEL SECURITY`,
@@ -88,6 +88,10 @@ export const createLocalPostgresFixture = async () => {
               guard: { type: 'uuid' },
               value: { type: 'text' },
               tenant: { type: 'text' },
+              updatedBySource: { type: 'text', nullable: true },
+              updatedByName: { type: 'text', nullable: true },
+              updatedByWorkspaceMemberId: { type: 'uuid', nullable: true },
+              updatedByContext: { type: 'jsonb', nullable: true },
             },
           }),
         ],

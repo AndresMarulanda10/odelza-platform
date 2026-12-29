@@ -21,7 +21,6 @@ import {
   UpdateOneQueryArgs,
 } from 'src/engine/api/common/types/common-query-args.type';
 import { assertIsValidUuid } from 'src/engine/api/graphql/workspace-query-runner/utils/assert-is-valid-uuid.util';
-import { hasServerUpdatedBy } from 'src/engine/core-modules/actor/utils/server-updated-by.util';
 import { FlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-maps.type';
 import { FlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/types/flat-field-metadata.type';
 import { FlatObjectMetadata } from 'src/engine/metadata-modules/flat-object-metadata/types/flat-object-metadata.type';
@@ -49,13 +48,7 @@ export class CommonUpdateOneQueryRunnerService extends CommonBaseQueryRunnerServ
     const conditional = args.precondition !== undefined;
     let precondition;
     if (conditional) {
-      // Caller fields were already validated before the hook. Only its exact
-      // server-authored audit value is exempt from this second validation.
-      const conditionalData = { ...args.data };
-      if (hasServerUpdatedBy(args.data)) {
-        delete conditionalData.updatedBy;
-      }
-      validateConditionalUpdatePayload(conditionalData, queryRunnerContext);
+      validateConditionalUpdatePayload(args.data, queryRunnerContext);
       const validated = validateUpdatePrecondition(
         args.precondition,
         queryRunnerContext,
