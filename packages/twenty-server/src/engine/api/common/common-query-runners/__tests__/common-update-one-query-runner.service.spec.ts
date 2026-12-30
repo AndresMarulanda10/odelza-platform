@@ -131,7 +131,12 @@ describe('CommonUpdateOne conditional updates', () => {
 
     await expect(
       runner.computeArgs(
-        { ...args, data: { ...args.data, updatedBy: actor } },
+        {
+          id,
+          precondition,
+          data: { ...args.data, updatedBy: actor },
+          selectedFields: { id: true },
+        },
         context,
       ),
     ).rejects.toMatchObject({ code: 'INVALID_ARGS_DATA' });
