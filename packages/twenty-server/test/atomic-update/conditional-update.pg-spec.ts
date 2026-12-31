@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type DataSource, type QueryRunner } from 'typeorm';
 import { FieldMetadataType } from 'twenty-shared/types';
+import { type RecordUpdatePrecondition } from 'twenty-shared/workflow';
 
 import { CommonUpdateOneQueryRunnerService } from 'src/engine/api/common/common-query-runners/common-update-one-query-runner.service';
 import { CommonUpdateManyQueryRunnerService } from 'src/engine/api/common/common-query-runners/common-update-many-query-runner.service';
@@ -56,22 +57,24 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
   const t0 = randomUUID();
   const t1 = randomUUID();
   const t2 = randomUUID();
-  const fields = ['id', 'guard', 'value', 'tenant', 'updatedBy'].map(
-    (name) => ({
-      id: name,
-      universalIdentifier: name,
-      objectMetadataId: 'widget',
-      name,
-      type:
-        name === 'updatedBy'
-          ? FieldMetadataType.ACTOR
-          : name === 'id' || name === 'guard'
-            ? FieldMetadataType.UUID
-            : FieldMetadataType.TEXT,
-      isNullable: name === 'updatedBy',
-      isActive: true,
-    }),
-  ) as FlatFieldMetadata[];
+  const fields = Object.entries({
+    id: FieldMetadataType.UUID,
+    guard: FieldMetadataType.UUID,
+    value: FieldMetadataType.TEXT,
+    tenant: FieldMetadataType.TEXT,
+    updatedAt: FieldMetadataType.DATE_TIME,
+    balance: FieldMetadataType.CURRENCY,
+    asOfDate: FieldMetadataType.DATE,
+    updatedBy: FieldMetadataType.ACTOR,
+  }).map(([name, type]) => ({
+    id: name,
+    universalIdentifier: name,
+    objectMetadataId: 'account',
+    name,
+    type,
+    isNullable: name === 'updatedBy',
+    isActive: true,
+  })) as FlatFieldMetadata[];
   const fieldMaps = {
     universalIdentifierById: Object.fromEntries(
       fields.map((field) => [field.id, field.id]),
@@ -81,20 +84,20 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     ),
   } as FlatEntityMaps<FlatFieldMetadata>;
   const object = {
-    id: 'widget',
-    universalIdentifier: 'widget',
-    nameSingular: 'widget',
-    namePlural: 'widgets',
+    id: 'account',
+    universalIdentifier: 'account',
+    nameSingular: 'account',
+    namePlural: 'accounts',
     fieldIds: fields.map((field) => field.id),
     applicationUniversalIdentifier: 'synthetic-custom',
   } as FlatObjectMetadata;
   const objectMaps = {
     universalIdentifiersByApplicationId: {},
-    universalIdentifierById: { widget: 'widget' },
-    byUniversalIdentifier: { widget: object },
+    universalIdentifierById: { account: 'account' },
+    byUniversalIdentifier: { account: object },
   } as FlatEntityMaps<FlatObjectMetadata>;
   const permissions = {
-    widget: {
+    account: {
       canReadObjectRecords: true,
       canUpdateObjectRecords: true,
       restrictedFields: {},
@@ -118,11 +121,13 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       data?: Record<string, unknown>;
       complementaryGates?: boolean;
       selectAuditActor?: boolean;
+      selectAccountSnapshot?: boolean;
+      precondition?: RecordUpdatePrecondition;
     },
   ) => {
     const rolePermissions = {
-      widget: {
-        ...permissions.widget,
+      account: {
+        ...permissions.account,
         restrictedFields: restrictedGuard
           ? { guard: { canRead: false, canUpdate: true } }
           : {},
@@ -133,7 +138,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       flatObjectMetadataMaps: objectMaps,
       flatFieldMetadataMaps: fieldMaps,
       flatIndexMaps: { byUniversalIdentifier: {} },
-      objectIdByNameSingular: { widget: 'widget' },
+      objectIdByNameSingular: { account: 'account' },
       userWorkspaceRoleMap: {},
       apiKeyRoleMap: { key: 'broad' },
       flatRowLevelPermissionPredicateMaps: {
@@ -144,7 +149,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
                 predicate: {
                   id: 'predicate',
                   roleId: 'role',
-                  objectMetadataId: 'widget',
+                  objectMetadataId: 'account',
                   fieldMetadataId: 'value',
                   operand: 'CONTAINS',
                   value: appValue,
@@ -158,7 +163,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
                       second: {
                         id: 'second',
                         roleId: 'second',
-                        objectMetadataId: 'widget',
+                        objectMetadataId: 'account',
                         fieldMetadataId: 'value',
                         operand: 'CONTAINS',
                         value: options.secondValue,
@@ -169,7 +174,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
                       gate: {
                         id: 'gate',
                         roleId: 'role',
-                        objectMetadataId: 'widget',
+                        objectMetadataId: 'account',
                         fieldMetadataId: 'guard',
                         operand: 'IS',
                         value: t0,
@@ -204,7 +209,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       workspaceContext as never,
       () =>
         manager.getRepository(
-          'widget',
+          'account',
           { intersectionOf: options?.roles ?? ['role'] },
           authContext as never,
         ),
@@ -237,9 +242,9 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
           {
             id: recordId,
             data: options?.data ?? { value, guard: nextGuard },
-            ...(guard !== undefined
-              ? { precondition: { guard: { eq: guard } } }
-              : {}),
+            precondition:
+              options?.precondition ??
+              (guard !== undefined ? { guard: { eq: guard } } : undefined),
             selectedFieldsResult: {
               select: {
                 id: true,
@@ -247,6 +252,14 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
                 value: true,
                 ...(options?.selectAuditActor
                   ? { updatedBySource: true, updatedByName: true }
+                  : {}),
+                ...(options?.selectAccountSnapshot
+                  ? {
+                      updatedAt: true,
+                      balanceAmountMicros: true,
+                      balanceCurrencyCode: true,
+                      asOfDate: true,
+                    }
                   : {}),
               },
               relations: {},
@@ -278,9 +291,9 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
   });
   beforeEach(async () => {
     events.mockClear();
-    await fixture.admin.query(`DELETE FROM "${fixture.schema}"."_widget"`);
+    await fixture.admin.query(`DELETE FROM "${fixture.schema}"."_account"`);
     await fixture.admin.query(
-      `INSERT INTO "${fixture.schema}"."_widget" (id, guard, value, tenant) VALUES ($1,$2,'original','visible'),($3,$2,'hidden','hidden')`,
+      `INSERT INTO "${fixture.schema}"."_account" (id, guard, value, tenant) VALUES ($1,$2,'original','visible'),($3,$2,'hidden','hidden')`,
       [id, t0, hiddenId],
     );
   });
@@ -312,7 +325,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     });
     expect(events).toHaveBeenCalledTimes(2);
     const { rows } = await fixture.admin.query(
-      `SELECT guard, value, "updatedBySource", "updatedByName" FROM "${fixture.schema}"."_widget" WHERE id = $1`,
+      `SELECT guard, value, "updatedBySource", "updatedByName" FROM "${fixture.schema}"."_account" WHERE id = $1`,
       [id],
     );
     expect(rows).toEqual([
@@ -323,6 +336,81 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
         updatedByName: 'Fixture API key',
       },
     ]);
+  });
+
+  it('guards a custom account balance write by updatedAt, balance, and asOfDate', async () => {
+    const capturedUpdatedAt = '2026-12-31T12:00:00.123Z';
+    const precondition = {
+      updatedAt: { eq: capturedUpdatedAt },
+      balance: { amountMicros: { eq: 1000000 }, currencyCode: { eq: 'COP' } },
+      asOfDate: { eq: '2026-12-30' },
+    };
+    const data = {
+      balance: { amountMicros: 2000000, currencyCode: 'COP' },
+      asOfDate: '2026-12-31',
+    };
+    const guardedWrite = (predicate: RecordUpdatePrecondition, recordId = id) =>
+      nativeRunner(sourceA, undefined, 'original', false, {
+        precondition: predicate,
+        data,
+        selectAuditActor: true,
+        selectAccountSnapshot: true,
+      })(undefined, '', t1, recordId);
+
+    await expect(
+      guardedWrite({
+        ...precondition,
+        balance: { amountMicros: { eq: 999999 } },
+      }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await expect(
+      guardedWrite({ ...precondition, asOfDate: { eq: '2026-12-29' } }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    expect(events).not.toHaveBeenCalled();
+
+    const result = await guardedWrite(precondition);
+    expect(result).toMatchObject({
+      id,
+      asOfDate: expect.any(Date),
+      balance: { amountMicros: 2000000, currencyCode: 'COP' },
+      updatedAt: expect.any(Date),
+      updatedBy: { source: 'API', name: 'Fixture API key' },
+    });
+    expect(result.updatedAt).not.toEqual(new Date(capturedUpdatedAt));
+    expect(events).toHaveBeenCalledTimes(2);
+    for (const [batch] of events.mock.calls) {
+      expect(batch.events[0].properties.after).toEqual(result);
+    }
+
+    const { rows } = await fixture.admin.query(
+      `SELECT "balanceAmountMicros", "balanceCurrencyCode", "asOfDate"::text,
+              "updatedAt", "updatedBySource" FROM "${fixture.schema}"."_account" WHERE id = $1`,
+      [id],
+    );
+    expect(rows).toEqual([
+      {
+        balanceAmountMicros: '2000000',
+        balanceCurrencyCode: 'COP',
+        asOfDate: data.asOfDate,
+        updatedAt: result.updatedAt,
+        updatedBySource: 'API',
+      },
+    ]);
+
+    await expect(
+      guardedWrite({
+        ...precondition,
+        balance: {
+          amountMicros: { eq: 2000000 },
+          currencyCode: { eq: 'COP' },
+        },
+        asOfDate: { eq: data.asOfDate },
+      }),
+    ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+    await expect(guardedWrite(precondition, hiddenId)).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    expect(events).toHaveBeenCalledTimes(2);
   });
 
   it('rotates a guard and emits exactly one UPDATED batch with the returned row', async () => {
@@ -353,7 +441,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     let pending: Promise<unknown> | undefined;
     try {
       await connectionB.query(
-        `UPDATE "${fixture.schema}"."_widget" SET value=$1, guard=$2 WHERE id=$3`,
+        `UPDATE "${fixture.schema}"."_account" SET value=$1, guard=$2 WHERE id=$3`,
         ['B-wins', t1, id],
       );
       events.mockClear();
@@ -382,7 +470,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       });
       expect(events).not.toHaveBeenCalled();
       expect(
-        await sourceA.getRepository('widget').findOneBy({ id }),
+        await sourceA.getRepository('account').findOneBy({ id }),
       ).toMatchObject({ value: 'B-wins', guard: t1 });
     } finally {
       if (connectionB.isTransactionActive)
@@ -423,7 +511,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     await expect(
       restricted.withContext(() =>
         restricted.repository
-          .createQueryBuilder('widget')
+          .createQueryBuilder('account')
           .clone()
           .where({ id })
           .getMany(),
@@ -451,7 +539,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     ).rejects.toMatchObject({ code: 'RLS_VALIDATION_FAILED' });
     expect(events).not.toHaveBeenCalled();
     expect(
-      await sourceA.getRepository('widget').findOneBy({ id }),
+      await sourceA.getRepository('account').findOneBy({ id }),
     ).toMatchObject({ value: 'original', guard: t0 });
   });
 
@@ -472,7 +560,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     ).rejects.toMatchObject({ code: 'RLS_VALIDATION_FAILED' });
     expect(events).not.toHaveBeenCalled();
     expect(
-      await sourceA.getRepository('widget').findOneBy({ id }),
+      await sourceA.getRepository('account').findOneBy({ id }),
     ).toMatchObject({ value: 'original', guard: t0 });
   });
 
@@ -483,7 +571,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     let pending: Promise<unknown> | undefined;
     try {
       await blocker.query(
-        `UPDATE "${fixture.schema}"."_widget" SET guard=$1 WHERE id=$2`,
+        `UPDATE "${fixture.schema}"."_account" SET guard=$1 WHERE id=$2`,
         [t1, id],
       );
       const [{ pid }] = await sourceA.query('SELECT pg_backend_pid() AS pid');
@@ -534,7 +622,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     jest.spyOn(connection, 'commitTransaction').mockImplementation(async () => {
       await commit();
       await sourceB.query(
-        `UPDATE "${fixture.schema}"."_widget" SET value='later-writer' WHERE id=$1`,
+        `UPDATE "${fixture.schema}"."_account" SET value='later-writer' WHERE id=$1`,
         [id],
       );
     });
@@ -557,13 +645,13 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       expect(
         queries
           .slice(updateIndex + 1)
-          .some((sql) => sql.startsWith('SELECT') && sql.includes('_widget')),
+          .some((sql) => sql.startsWith('SELECT') && sql.includes('_account')),
       ).toBe(false);
     } finally {
       await connection.release();
     }
     expect(
-      await sourceA.getRepository('widget').findOneBy({ id }),
+      await sourceA.getRepository('account').findOneBy({ id }),
     ).toMatchObject({ value: 'later-writer' });
   });
 
@@ -574,7 +662,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     let pending: Promise<unknown> | undefined;
     try {
       await blocker.query(
-        `UPDATE "${fixture.schema}"."_widget" SET value='closed' WHERE id=$1`,
+        `UPDATE "${fixture.schema}"."_account" SET value='closed' WHERE id=$1`,
         [id],
       );
       const [{ pid }] = await sourceA.query('SELECT pg_backend_pid() AS pid');
@@ -605,7 +693,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       });
       expect(events).not.toHaveBeenCalled();
       expect(
-        await sourceA.getRepository('widget').findOneBy({ id }),
+        await sourceA.getRepository('account').findOneBy({ id }),
       ).toMatchObject({ value: 'closed', guard: t0 });
     } finally {
       if (blocker.isTransactionActive) await blocker.rollbackTransaction();
@@ -630,7 +718,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       await connection.release();
     }
     expect(
-      await sourceA.getRepository('widget').findOneBy({ id }),
+      await sourceA.getRepository('account').findOneBy({ id }),
     ).toMatchObject({ value: 'original', guard: t0 });
   });
 
@@ -640,7 +728,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
     expect(events).not.toHaveBeenCalled();
     expect(
-      await sourceA.getRepository('widget').findOneBy({ id }),
+      await sourceA.getRepository('account').findOneBy({ id }),
     ).toMatchObject({ guard: t0, value: 'original' });
   });
 
@@ -656,7 +744,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     ).rejects.toMatchObject({ code: 'INVALID_ARGS_FILTER' });
     expect(events).not.toHaveBeenCalled();
     expect(
-      await sourceA.getRepository('widget').findOneBy({ id }),
+      await sourceA.getRepository('account').findOneBy({ id }),
     ).toMatchObject({ guard: t0, value: 'original' });
   });
 
@@ -698,7 +786,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       expect(connection.isReleased).toBe(false);
       expect(events).not.toHaveBeenCalled();
       await connection.query(
-        `UPDATE "${fixture.schema}"."_widget" SET value='rolled-back' WHERE id=$1`,
+        `UPDATE "${fixture.schema}"."_account" SET value='rolled-back' WHERE id=$1`,
         [id],
       );
       await connection.query('SELECT 1/0').catch(() => undefined);
@@ -707,11 +795,11 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       await connection.release();
     }
     expect(
-      await sourceA.getRepository('widget').findOneBy({ id }),
+      await sourceA.getRepository('account').findOneBy({ id }),
     ).toMatchObject({ value: 'original', guard: t0 });
     await nativeRunner(sourceA)(t0, 'committed-response-lost');
     expect(
-      await sourceA.getRepository('widget').findOneBy({ id }),
+      await sourceA.getRepository('account').findOneBy({ id }),
     ).toMatchObject({ guard: t1, value: 'committed-response-lost' });
     await expect(
       nativeRunner(sourceA)(t0, 'blind-retry'),

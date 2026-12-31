@@ -58,17 +58,25 @@ export const createLocalPostgresFixture = async () => {
       `CREATE ROLE "${role}" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`,
     );
     await admin.query(
-      `CREATE TABLE "${schema}"."_widget" (id uuid PRIMARY KEY, guard uuid NOT NULL, value text NOT NULL, tenant text NOT NULL, "updatedBySource" text, "updatedByName" text, "updatedByWorkspaceMemberId" uuid, "updatedByContext" jsonb)`,
+      `CREATE TABLE "${schema}"."_account" (
+        id uuid PRIMARY KEY, guard uuid NOT NULL, value text NOT NULL, tenant text NOT NULL,
+        "updatedAt" timestamptz NOT NULL DEFAULT '2026-12-31T12:00:00.123456Z',
+        "balanceAmountMicros" bigint NOT NULL DEFAULT 1000000,
+        "balanceCurrencyCode" text NOT NULL DEFAULT 'COP',
+        "asOfDate" date NOT NULL DEFAULT '2026-12-30',
+        "updatedBySource" text, "updatedByName" text,
+        "updatedByWorkspaceMemberId" uuid, "updatedByContext" jsonb
+      )`,
     );
     await admin.query(
-      `ALTER TABLE "${schema}"."_widget" ENABLE ROW LEVEL SECURITY`,
+      `ALTER TABLE "${schema}"."_account" ENABLE ROW LEVEL SECURITY`,
     );
     await admin.query(
-      `CREATE POLICY visible ON "${schema}"."_widget" USING (tenant = 'visible') WITH CHECK (tenant = 'visible')`,
+      `CREATE POLICY visible ON "${schema}"."_account" USING (tenant = 'visible') WITH CHECK (tenant = 'visible')`,
     );
     await admin.query(`GRANT USAGE ON SCHEMA "${schema}" TO "${role}"`);
     await admin.query(
-      `GRANT SELECT, INSERT, UPDATE ON "${schema}"."_widget" TO "${role}"`,
+      `GRANT SELECT, INSERT, UPDATE ON "${schema}"."_account" TO "${role}"`,
     );
     const connect = async () => {
       const roleUrl = new URL(url);
@@ -80,14 +88,18 @@ export const createLocalPostgresFixture = async () => {
         synchronize: false,
         entities: [
           new EntitySchema({
-            name: 'widget',
-            tableName: '_widget',
+            name: 'account',
+            tableName: '_account',
             schema,
             columns: {
               id: { type: 'uuid', primary: true },
               guard: { type: 'uuid' },
               value: { type: 'text' },
               tenant: { type: 'text' },
+              updatedAt: { type: 'timestamptz', updateDate: true },
+              balanceAmountMicros: { type: 'bigint' },
+              balanceCurrencyCode: { type: 'text' },
+              asOfDate: { type: 'date' },
               updatedBySource: { type: 'text', nullable: true },
               updatedByName: { type: 'text', nullable: true },
               updatedByWorkspaceMemberId: { type: 'uuid', nullable: true },

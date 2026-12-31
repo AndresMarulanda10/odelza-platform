@@ -8,14 +8,21 @@ type ApplyTableAliasOnWhereConditionParams = {
   condition: WhereClauseCondition;
   tableName: string;
   aliasName: string;
+  singleTable?: boolean;
 };
 
 export const applyTableAliasOnWhereCondition = ({
   condition,
   tableName,
   aliasName,
+  singleTable = false,
 }: ApplyTableAliasOnWhereConditionParams): WhereClauseCondition => {
   if (isString(condition)) {
+    if (singleTable) {
+      // Target-row filters have no nested SELECT aliases to preserve.
+      return condition.split(`"${aliasName}".`).join(`"${tableName}".`);
+    }
+
     const conditionParts = condition.split('.');
 
     if (conditionParts.length === 1) {
@@ -35,6 +42,7 @@ export const applyTableAliasOnWhereCondition = ({
           condition: where.condition,
           tableName,
           aliasName,
+          singleTable,
         }),
       };
     });
@@ -48,6 +56,7 @@ export const applyTableAliasOnWhereCondition = ({
           condition: condition.condition,
           tableName,
           aliasName,
+          singleTable,
         }),
       };
     }
