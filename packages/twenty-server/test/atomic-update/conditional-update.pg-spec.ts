@@ -56,18 +56,22 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
   const t0 = randomUUID();
   const t1 = randomUUID();
   const t2 = randomUUID();
-  const fields = ['id', 'guard', 'value', 'tenant'].map((name) => ({
-    id: name,
-    universalIdentifier: name,
-    objectMetadataId: 'widget',
-    name,
-    type:
-      name === 'id' || name === 'guard'
-        ? FieldMetadataType.UUID
-        : FieldMetadataType.TEXT,
-    isNullable: false,
-    isActive: true,
-  })) as FlatFieldMetadata[];
+  const fields = ['id', 'guard', 'value', 'tenant', 'updatedBy'].map(
+    (name) => ({
+      id: name,
+      universalIdentifier: name,
+      objectMetadataId: 'widget',
+      name,
+      type:
+        name === 'updatedBy'
+          ? FieldMetadataType.ACTOR
+          : name === 'id' || name === 'guard'
+            ? FieldMetadataType.UUID
+            : FieldMetadataType.TEXT,
+      isNullable: name === 'updatedBy',
+      isActive: true,
+    }),
+  ) as FlatFieldMetadata[];
   const fieldMaps = {
     universalIdentifierById: Object.fromEntries(
       fields.map((field) => [field.id, field.id]),
@@ -99,7 +103,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
   };
   const authContext = {
     type: 'apiKey',
-    apiKey: { id: 'key' },
+    apiKey: { id: 'key', name: 'Fixture API key' },
     workspace: { id: 'synthetic' },
   };
 
@@ -113,6 +117,7 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
       secondValue?: string;
       data?: Record<string, unknown>;
       complementaryGates?: boolean;
+      selectAuditActor?: boolean;
     },
   ) => {
     const rolePermissions = {
@@ -236,7 +241,14 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
               ? { precondition: { guard: { eq: guard } } }
               : {}),
             selectedFieldsResult: {
-              select: { id: true, guard: true, value: true },
+              select: {
+                id: true,
+                guard: true,
+                value: true,
+                ...(options?.selectAuditActor
+                  ? { updatedBySource: true, updatedByName: true }
+                  : {}),
+              },
               relations: {},
               aggregate: {},
             },
@@ -268,9 +280,49 @@ describe('native conditional UPDATE against isolated PostgreSQL', () => {
     events.mockClear();
     await fixture.admin.query(`DELETE FROM "${fixture.schema}"."_widget"`);
     await fixture.admin.query(
-      `INSERT INTO "${fixture.schema}"."_widget" VALUES ($1,$2,'original','visible'),($3,$2,'hidden','hidden')`,
+      `INSERT INTO "${fixture.schema}"."_widget" (id, guard, value, tenant) VALUES ($1,$2,'original','visible'),($3,$2,'hidden','hidden')`,
       [id, t0, hiddenId],
     );
+  });
+
+  it('persists native attribution and rejects a caller-supplied actor', async () => {
+    await expect(
+      nativeRunner(sourceA, undefined, undefined, false, {
+        data: { value: 'forged', updatedBy: { name: 'Caller' } },
+      })(t0, 'forged'),
+    ).rejects.toMatchObject({ code: 'INVALID_ARGS_DATA' });
+    expect(events).not.toHaveBeenCalled();
+
+    const guardedWrite = nativeRunner(sourceA, undefined, undefined, false, {
+      selectAuditActor: true,
+    });
+    const actor = { source: 'API', name: 'Fixture API key' };
+
+    await expect(guardedWrite(t0, 'audited')).resolves.toMatchObject({
+      updatedBy: actor,
+    });
+    expect(events).toHaveBeenCalledTimes(2);
+    for (const [batch] of events.mock.calls) {
+      expect(batch.events[0].properties.after).toMatchObject({
+        updatedBy: actor,
+      });
+    }
+    await expect(guardedWrite(t0, 'stale')).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    expect(events).toHaveBeenCalledTimes(2);
+    const { rows } = await fixture.admin.query(
+      `SELECT guard, value, "updatedBySource", "updatedByName" FROM "${fixture.schema}"."_widget" WHERE id = $1`,
+      [id],
+    );
+    expect(rows).toEqual([
+      {
+        guard: t1,
+        value: 'audited',
+        updatedBySource: 'API',
+        updatedByName: 'Fixture API key',
+      },
+    ]);
   });
 
   it('rotates a guard and emits exactly one UPDATED batch with the returned row', async () => {

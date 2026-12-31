@@ -34,6 +34,12 @@ export class UpdatedByUpdateOnePreQueryHook implements WorkspacePreQueryHookInst
       );
     }
 
+    // The conditional builder derives its actor from the authenticated
+    // context after validating the payload. Do not merge an actor into it.
+    if ('precondition' in payload && payload.precondition !== undefined) {
+      return payload;
+    }
+
     const [recordToUpdateData] =
       await this.actorFromAuthContextService.injectUpdatedBy({
         records: [payload.data],

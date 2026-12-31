@@ -7,6 +7,9 @@ import { commonQueryRunnerToGraphqlApiExceptionHandler } from '../utils/common-q
 import { commonQueryRunnerToRestApiExceptionHandler } from '../utils/common-query-runner-to-rest-api-exception-handler.util';
 import { FilterArgProcessorService } from 'src/engine/api/common/common-args-processors/filter-arg-processor/filter-arg-processor.service';
 import { CommonUpdateManyQueryRunnerService } from 'src/engine/api/common/common-query-runners/common-update-many-query-runner.service';
+import { WorkspaceQueryHookService } from 'src/engine/api/graphql/workspace-query-runner/workspace-query-hook/workspace-query-hook.service';
+import { UpdatedByUpdateOnePreQueryHook } from 'src/engine/core-modules/actor/query-hooks/updated-by.update-one.pre-query-hook';
+import { type ActorFromAuthContextService } from 'src/engine/core-modules/actor/services/actor-from-auth-context.service';
 import { type CommonExtendedQueryRunnerContext } from 'src/engine/api/common/types/common-extended-query-runner-context.type';
 import {
   type CommonExtendedInput,
@@ -43,13 +46,18 @@ describe('CommonUpdateOne conditional updates', () => {
     flatObjectMetadata: {
       id: 'widget',
       nameSingular: 'widget',
-      fieldIds: ['guard', 'name'],
+      fieldIds: ['guard', 'name', 'updatedBy'],
     },
     flatFieldMetadataMaps: {
-      universalIdentifierById: { guard: 'guard', name: 'name' },
+      universalIdentifierById: {
+        guard: 'guard',
+        name: 'name',
+        updatedBy: 'updatedBy',
+      },
       byUniversalIdentifier: {
         guard: { id: 'guard', name: 'guard', type: 'TEXT' },
         name: { id: 'name', name: 'name', type: 'TEXT' },
+        updatedBy: { id: 'updatedBy', name: 'updatedBy', type: 'ACTOR' },
       },
     },
     repository: {
@@ -91,6 +99,70 @@ describe('CommonUpdateOne conditional updates', () => {
     expect(run.mock.calls[0][2]).toEqual({
       conditionalUpdate: true,
       recordId: id,
+    });
+  });
+
+  it('leaves actor attribution to the conditional builder even after merging the native hook result', async () => {
+    const run = jest.fn().mockResolvedValue([{ id }]);
+    const runner = createRunner(run);
+    const actor = { source: 'API', name: 'Test API key' };
+    const injectUpdatedBy = jest
+      .fn()
+      .mockResolvedValue([{ name: 'replacement', updatedBy: actor }]);
+    const hook = new UpdatedByUpdateOnePreQueryHook({
+      injectUpdatedBy,
+    } as unknown as ActorFromAuthContextService);
+    const hooks = new WorkspaceQueryHookService(
+      {
+        getWorkspaceQueryPreHookInstances: jest.fn().mockReturnValue([{}]),
+      } as never,
+      {
+        handlePreHook: ([auth, name, payload]: Parameters<
+          typeof hook.execute
+        >) => hook.execute(auth, name, payload),
+      } as never,
+    );
+    const args = {
+      id,
+      data: { name: 'replacement' },
+      precondition,
+      selectedFieldsResult: { select: {}, relations: {}, aggregate: {} },
+    } as CommonExtendedInput<UpdateOneQueryArgs>;
+
+    await expect(
+      runner.computeArgs(
+        {
+          id,
+          precondition,
+          data: { ...args.data, updatedBy: actor },
+          selectedFields: { id: true },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_ARGS_DATA' });
+
+    const hooked = await hooks.executePreQueryHooks(
+      context.authContext,
+      'widget',
+      'updateOne',
+      args,
+    );
+    expect(hooked.data).not.toHaveProperty('updatedBy');
+    expect(injectUpdatedBy).not.toHaveBeenCalled();
+
+    await expect(
+      runner.run(
+        { ...args, data: { ...hooked.data, updatedBy: actor } },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_ARGS_DATA' });
+    expect(run).not.toHaveBeenCalled();
+
+    await runner.run({ ...args, data: hooked.data }, context);
+
+    expect(run.mock.calls[0][0]).toMatchObject({
+      data: { name: 'replacement' },
+      filter: { and: [{ id: { eq: id } }, precondition] },
     });
   });
 
