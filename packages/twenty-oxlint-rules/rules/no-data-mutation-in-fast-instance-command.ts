@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { defineRule } from '@oxlint/plugins';
 
@@ -13,12 +15,16 @@ const SKIPPED_FILE_REGEX = /\.(spec|test)\.ts$/;
 // satisfy the same rule as a new command.
 const SHIPPED_CLI_RENAME_PATH =
   'packages/twenty-server/src/database/commands/upgrade-version-command/2-21/2-21-instance-command-fast-1794263745624-rename-cli-application-registration.ts';
+// Both the source rule and the bundled plugin live one directory below
+// the lint package. Anchor the exemption to that checkout, not a suffix.
+const SHIPPED_CLI_RENAME_FILENAME = fileURLToPath(
+  new URL(`../../../${SHIPPED_CLI_RENAME_PATH}`, import.meta.url),
+);
 const SHIPPED_CLI_RENAME_SHA256 =
   '267c7d1444f9fb519eb6ca63af686f18e85897b9f968b326f14348de17f7687b';
 
 const isUnchangedShippedCliRename = (filename: string, source: string) =>
-  (filename === SHIPPED_CLI_RENAME_PATH ||
-    filename.endsWith(`/${SHIPPED_CLI_RENAME_PATH}`)) &&
+  filename === SHIPPED_CLI_RENAME_FILENAME &&
   createHash('sha256').update(source).digest('hex') ===
     SHIPPED_CLI_RENAME_SHA256;
 
@@ -112,9 +118,9 @@ export const rule = defineRule({
     },
   },
   create: (context) => {
-    const filename = context.filename.replace(/\\/g, '/');
+    const filename = resolve(context.cwd, context.filename);
 
-    if (!isFastInstanceCommandFile(filename)) {
+    if (!isFastInstanceCommandFile(filename.replace(/\\/g, '/'))) {
       return {};
     }
 

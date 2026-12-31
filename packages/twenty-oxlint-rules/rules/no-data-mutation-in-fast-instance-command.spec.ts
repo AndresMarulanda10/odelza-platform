@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import { RuleTester } from 'oxlint/plugins-dev';
 
@@ -13,18 +14,16 @@ const FAST_FILE = `${BASE}/2-13/2-13-instance-command-fast-1781277453604-rename-
 const SLOW_FILE = `${BASE}/2-13/2-13-instance-command-slow-1781277480000-backfill-flag.ts`;
 const SHIPPED_CLI_RENAME_FILENAME =
   '2-21/2-21-instance-command-fast-1794263745624-rename-cli-application-registration.ts';
-const SHIPPED_CLI_RENAME = readFileSync(
-  new URL(
-    `../../twenty-server/src/database/commands/upgrade-version-command/${SHIPPED_CLI_RENAME_FILENAME}`,
-    import.meta.url,
-  ),
-  'utf8',
+const SHIPPED_CLI_RENAME_URL = new URL(
+  `../../twenty-server/src/database/commands/upgrade-version-command/${SHIPPED_CLI_RENAME_FILENAME}`,
+  import.meta.url,
 );
+const SHIPPED_CLI_RENAME = readFileSync(SHIPPED_CLI_RENAME_URL, 'utf8');
 
 ruleTester.run(RULE_NAME, rule, {
   valid: [
     {
-      filename: `${BASE}/${SHIPPED_CLI_RENAME_FILENAME}`,
+      filename: fileURLToPath(SHIPPED_CLI_RENAME_URL),
       code: SHIPPED_CLI_RENAME,
     },
     // Schema changes are exactly what a fast command is for.
@@ -84,12 +83,17 @@ ruleTester.run(RULE_NAME, rule, {
   ],
   invalid: [
     {
-      filename: `${BASE}/${SHIPPED_CLI_RENAME_FILENAME}`,
+      filename: fileURLToPath(SHIPPED_CLI_RENAME_URL),
       code: SHIPPED_CLI_RENAME.replace('AND "name" = $3', ''),
       errors: [{ messageId: 'dataMutationInFastInstanceCommand' }],
     },
     {
       filename: FAST_FILE,
+      code: SHIPPED_CLI_RENAME,
+      errors: [{ messageId: 'dataMutationInFastInstanceCommand' }],
+    },
+    {
+      filename: `${BASE}/${SHIPPED_CLI_RENAME_FILENAME}`,
       code: SHIPPED_CLI_RENAME,
       errors: [{ messageId: 'dataMutationInFastInstanceCommand' }],
     },
