@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { defineRule } from '@oxlint/plugins';
 
 export const RULE_NAME = 'no-data-mutation-in-fast-instance-command';
@@ -5,6 +9,24 @@ export const RULE_NAME = 'no-data-mutation-in-fast-instance-command';
 const UPGRADE_COMMAND_MARKER = 'upgrade-version-command/';
 const FAST_INSTANCE_COMMAND_SEGMENT = 'instance-command-fast-';
 const SKIPPED_FILE_REGEX = /\.(spec|test)\.ts$/;
+
+// This command already shipped with its registration and rollback. Keep that
+// history intact. Any change to its source or repository-relative path must
+// satisfy the same rule as a new command.
+const SHIPPED_CLI_RENAME_PATH =
+  'packages/twenty-server/src/database/commands/upgrade-version-command/2-21/2-21-instance-command-fast-1794263745624-rename-cli-application-registration.ts';
+// Both the source rule and the bundled plugin live one directory below
+// the lint package. Anchor the exemption to that checkout, not a suffix.
+const SHIPPED_CLI_RENAME_FILENAME = fileURLToPath(
+  new URL(`../../../${SHIPPED_CLI_RENAME_PATH}`, import.meta.url),
+);
+const SHIPPED_CLI_RENAME_SHA256 =
+  '267c7d1444f9fb519eb6ca63af686f18e85897b9f968b326f14348de17f7687b';
+
+const isUnchangedShippedCliRename = (filename: string, source: string) =>
+  filename === SHIPPED_CLI_RENAME_FILENAME &&
+  createHash('sha256').update(source).digest('hex') ===
+    SHIPPED_CLI_RENAME_SHA256;
 
 const DATA_MUTATION_STATEMENT_REGEX = /^(UPDATE|INSERT|DELETE|MERGE)\b/i;
 const CTE_DATA_MUTATION_REGEX =
@@ -96,7 +118,13 @@ export const rule = defineRule({
     },
   },
   create: (context) => {
-    if (!isFastInstanceCommandFile(context.filename)) {
+    const filename = resolve(context.cwd, context.filename);
+
+    if (!isFastInstanceCommandFile(filename.replace(/\\/g, '/'))) {
+      return {};
+    }
+
+    if (isUnchangedShippedCliRename(filename, context.sourceCode.text)) {
       return {};
     }
 
