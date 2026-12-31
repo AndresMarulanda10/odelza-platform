@@ -457,6 +457,7 @@ export class WorkspaceUpdateQueryBuilder<
         condition: this.expressionMap.wheres,
         tableName: computeObjectTargetTable(objectMetadata),
         aliasName: objectMetadata.nameSingular,
+        singleTable: true,
       }) as WhereClause[];
       this.andWhereInIds([this.conditionalRecordId]);
       this.applyRowLevelPermissionPredicates();
